@@ -1,0 +1,3 @@
+# 改行コードをそろえる（Windows と Mac の混在対策）
+* text=auto eol=lf
+*.bat text eol=crlf
