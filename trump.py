@@ -136,17 +136,25 @@ SPADE3, DIA3, EIGHT = 4, 6, 6         # ♠3、♦3 の番号と、8 の数字�
 
 
 class Daifugo(Trump):
-    """同じ数字を1〜4まい出す。8切り・革命・ジョーカーにスペードの3・2回目からのカード交換あり"""
+    """同じ数字を1〜4まい出す。8切り・革命・ジョーカーにスペードの3・2回目からのカード交換あり。
+    conf の ex で、しばり（1）と都落ち（2）を足せる"""
     kind = 'daifugo'
+
+    def __init__(self, conf, people, seed=None):
+        ex = conf.get('ex', 0)
+        self.bind, self.drop = bool(ex & 1), bool(ex & 2)
+        super().__init__(conf, people, seed)
 
     def deal(self):
         self.no += 1
         deck = list(range(53))
         self.rnd.shuffle(deck)
         old = sorted(self.seats, key=lambda s: s.place)       # 前の順位
+        self.king = old[0] if self.no > 1 else None           # 前の大富豪（都落ちで使う）
+        self.lock = set()                                     # しばり中の、出せるマーク
         for i, s in enumerate(self.seats):
             s.hand = deck[i::len(self.seats)]
-            s.passed, s.last, s.won = False, '', 0
+            s.passed, s.fell, s.last, s.won = False, False, '', 0
             s.name_ = data.CLASS[len(self.seats)][s.place - 1] if s.place else ''
         self.field, self.who, self.rev, self.top, self.gives = [], -1, False, 0, []
         self.events.append(['deal', self.no])
@@ -177,17 +185,17 @@ class Daifugo(Trump):
     # ---------- 出せるか ----------
     def usable(self, s):
         """いま出せる組に入る、手札のカード"""
-        n = len(self.field)
+        n, fits = len(self.field), lambda c: not self.lock or c & 3 in self.lock
         if self.gives or not n:
             return set(s.hand)
         top = max(power(c, self.rev) for c in self.field if c != JOKER or n == 1)
         if self.field == [JOKER]:
             return {SPADE3} & set(s.hand)
         if n == 1:
-            return {c for c in s.hand if power(c, self.rev) > top}
+            return {c for c in s.hand if power(c, self.rev) > top and (c == JOKER or fits(c))}
         same = {}
         for c in s.hand:
-            if c != JOKER:
+            if c != JOKER and fits(c):
                 same.setdefault(c >> 2, []).append(c)
         j = JOKER in s.hand
         ok = {c for g in same.values() if len(g) + j >= n and power(g[0], self.rev) > top for c in g}
@@ -220,6 +228,10 @@ class Daifugo(Trump):
     def put(self, s, cards):
         i, cut = self.turn, self.field == [JOKER] or any(c >> 2 == EIGHT for c in cards)      # ジョーカーの上に出せるのは ♠3 だけ
         s.hand = [c for c in s.hand if c not in cards]
+        suits = lambda cs: sorted(c & 3 for c in cs)
+        if self.bind and self.field and not self.lock and not cut and JOKER not in self.field + cards and suits(self.field) == suits(cards):
+            self.lock = set(suits(cards))
+            self.events.append(['lock', suits(cards)])
         self.field, self.who = sorted(cards), i
         s.last = f'{len(cards)}まい' if len(cards) > 1 else ''
         self.events.append(['card', s.id, len(cards)])
@@ -229,6 +241,10 @@ class Daifugo(Trump):
         if not s.hand:
             self.top += 1
             s.place, s.last = self.top, 'あがり'
+            k = self.king
+            if self.drop and self.top == 1 and k and k is not s:                  # 前の大富豪が1位になれなかったら、すぐに最下位
+                k.hand, k.place, k.fell, k.last = [], len(self.seats), True, '都落ち'
+                self.events.append(['fall', k.name])
             rest = self.alive()
             if len(rest) == 1:
                 rest[0].place, rest[0].last = self.top + 1, ''
@@ -252,10 +268,10 @@ class Daifugo(Trump):
 
     def clear(self):
         """場を流す。最後に出した人から（あがっていたら、次の人から）"""
-        self.field = []
+        self.field, self.lock = [], set()
         for s in self.seats:
             s.passed = False
-            s.last = 'あがり' if s.place else ''
+            s.last = '都落ち' if s.fell else 'あがり' if s.place else ''
         lead = self.who if self.seats[self.who].hand else next(k for k in self.after(self.who) if self.seats[k].hand)
         self.go(lead)
 
@@ -282,12 +298,13 @@ class Daifugo(Trump):
             return groups[0]
         plans = []
         for g in same.values():
-            if g[0] not in ok:
+            use = [c for c in g if c in ok]
+            if not use:
                 continue
-            if len(g) >= n:
-                plans.append((p(g[0]) + 3 * (len(g) > n) - 3 * (g[0] >> 2 == EIGHT and len(s.hand) < 7), g[:n]))
-            elif JOKER in ok and len(g) == n - 1:
-                plans.append((p(g[0]) + 7, g + [JOKER]))
+            if len(use) >= n:
+                plans.append((p(g[0]) + 3 * (len(g) > n) - 3 * (g[0] >> 2 == EIGHT and len(s.hand) < 7), use[:n]))
+            elif JOKER in ok and len(use) == n - 1:
+                plans.append((p(g[0]) + 7, use + [JOKER]))
         if n == 1 and JOKER in ok:
             plans.append((14, [JOKER]))
         if not plans:
@@ -298,7 +315,7 @@ class Daifugo(Trump):
         return cards if self.rnd.random() < .3 else None
 
     def table(self):
-        return {'f': self.field, 'who': self.who, 'rev': int(self.rev), 'give': self.gives[0][2] if self.gives else 0,
+        return {'f': self.field, 'who': self.who, 'rev': int(self.rev), 'lock': sorted(self.lock), 'give': self.gives[0][2] if self.gives else 0,
                 'cl': [s.name_ for s in self.seats], 'out': [int(s.passed) for s in self.seats]}
 
     def secret(self, pid):

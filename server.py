@@ -96,11 +96,12 @@ class Room:
     def __init__(self, name):
         self.name, self.players, self.game = name, [], None      # 先頭の人がリーダー
         # みんなに見せるようす。ph=場面（lobby・play・end）ld=リーダー gid=1回ごとに変わる番号 res=結果
-        self.state = {'ph': 'lobby', 'ld': '', 'n': '', 'gid': '', 'res': None, 'nt': None, 'cf': None}
+        self.state = {'ph': 'lobby', 'ld': '', 'n': '', 'gid': '', 'res': None, 'nt': None, 'cf': None, 'tl': []}
         self.notes = 0
         # g=ゲーム cpu=CPUの数（オセロのほか） len=回数かまい数（ゲームごと）
-        # b w=黒と白の人（id か 'cpu'。空なら、いる人から決める）lv=CPUの強さ sw=黒と白を入れかえる
-        self.conf = {'g': 'othello', 'b': '', 'w': '', 'lv': 1, 'sw': 0, 'cpu': 1}
+        # b w=黒と白の人（id か 'cpu'。空なら、いる人から決める）lv=CPUの強さ sw=黒と白を入れかえる ex=大富豪に足すルール
+        self.conf = {'g': 'othello', 'b': '', 'w': '', 'lv': 1, 'sw': 0, 'cpu': 1, 'ex': 0}
+        self.tally = {}                                          # この部屋の成績。id → [1位の数, 遊んだ数]
         self.lens = {g: a['lens'][0] for g, a in data.GAMES.items()}
 
     def tell(self, p, **o):
@@ -136,13 +137,13 @@ class Room:
             if not seat[i]:
                 seat[i] = rest.pop(0) if rest else 'cpu'
         n = len(ids)
-        return {'g': c['g'], 'b': seat[0], 'w': seat[1], 'lv': c['lv'], 'len': self.lens[c['g']],
+        return {'g': c['g'], 'b': seat[0], 'w': seat[1], 'lv': c['lv'], 'ex': c['ex'], 'len': self.lens[c['g']],
                 'cpu': max(data.GAMES[c['g']]['min'] - n, min(data.MAX_ROOM - n, c['cpu']))}
 
     def set_conf(self, d):
         """リーダーが、設定を変えた"""
         c, now = self.conf, self.setting()
-        for k, good in (('g', list(data.GAMES)), ('lv', range(len(data.LEVELS))), ('cpu', range(data.MAX_ROOM))):
+        for k, good in (('g', list(data.GAMES)), ('lv', range(len(data.LEVELS))), ('cpu', range(data.MAX_ROOM)), ('ex', range(len(data.EXTRA)))):
             if type(d.get(k)) in (int, str) and d[k] in good:
                 c[k] = d[k]
         if type(d.get('len')) is int and d['len'] in data.GAMES[c['g']]['lens']:
@@ -201,8 +202,22 @@ class Room:
                 p.wait_st = None
             if self.conf['g'] == 'othello':
                 self.swap()                     # 次は、黒と白を入れかえる
-            self.update(ph='end', res=g.result(), cf=self.setting())
+            res = g.result()
+            self.count(res)
+            self.update(ph='end', res=res, cf=self.setting(), tl=self.scores())
             hub.show_rooms()
+
+    def count(self, res):
+        """この部屋の成績に足す。オセロは win が勝った席、ポーカーは先頭の人、ほかは最後の数が順位"""
+        for i, w in enumerate(res['who']):
+            if w[0] in [p.id for p in self.players]:
+                won = i == res['win'] if res['g'] == 'othello' else i == 0 if res['g'] == 'poker' else w[4] == 1
+                t = self.tally.setdefault(w[0], [0, 0])
+                t[0] += won
+                t[1] += 1
+
+    def scores(self):
+        return [[i, *t] for i, t in self.tally.items()]
 
     def control(self, p, d):
         """届いたという返事（ak）と、遅れを測る時刻（pt）"""
@@ -244,6 +259,9 @@ class Room:
         for w in (self.state['res'] or {}).get('who', []):       # 切れている間に終わった対局も、本人の結果だと分かるように
             if w[0] == old.id:
                 w[0] = p.id
+        if old.id in self.tally:
+            self.tally[p.id] = self.tally.pop(old.id)
+            self.update(tl=self.scores())
         self.greet(p, gone=None if old.off else old.id)
         self.note(f'{p.name}がもどってきた')
         self.set_leader()
@@ -301,6 +319,7 @@ class Hub:
         if room.game:
             room.game.remove(p.id)
         room.players.remove(p)
+        room.tally.pop(p.id, None)
         for o in room.players:
             o.send({'k': 'x', 'r': room.name, 'id': p.id})
         if not room.players:

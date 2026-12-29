@@ -3,12 +3,12 @@
 'use strict';
 {
 const { D, $, esc, set, cl, pno, turnOf, tag, clock, card, back } = Table.kit;
-let st = null, my = null, pick = new Set(), cur = 0, zone = 'hand', btn = 'b-put', key = '', seen = '', sent = '', hand = [];      // pick=えらんだカード cur=コントローラーで選んでいる場所 seen=手札を開いた番 sent=もう決めた番
+let st = null, my = null, pick = new Set(), cur = 0, zone = 'hand', btn = 'b-put', key = '', seen = '', sent = '', none = '', hand = [];      // pick=えらんだカード cur=コントローラーで選んでいる場所 seen=手札を開いた番 sent=もう決めた番
 const now = () => my.id + ':' + st.tn, mine = () => st.turn >= 0 && my.no.has(st.s[st.turn][0]), ok = c => st.ok?.includes(c), can = () => mine() && !!st.ok && sent !== now();
-const open = () => !my.multi || seen === now();
+const open = () => !my.multi || seen === now(), stuck = () => can() && open() && !st.ok.length, STUCK = '（出せるカードがない）';
 
 /* ---------- 同じところ ---------- */
-function build(t) { t.innerHTML = '<div id="foes"></div><div id="mid"></div><div id="hand"></div><div id="btns"></div>'; pick.clear(); cur = 0; key = seen = sent = ''; }
+function build(t) { t.innerHTML = '<div id="foes"></div><div id="mid"></div><div id="hand"></div><div id="btns"></div>'; pick.clear(); cur = 0; key = seen = sent = none = ''; }
 function seats(low) {
   const f = $('foes'); while (f.children.length < st.s.length) f.append(document.createElement('div')); while (f.children.length > st.s.length) f.lastChild.remove();
   st.s.forEach(([id, name, cpu, away, n, last, place, score], i) => {
@@ -26,6 +26,7 @@ function buttons(list) {               // [id, 文字, 使えるか, 種類]
 /* 手札。list=自分のカード。番でないときも、1人なら見える */
 function cards() {
   const h = $('hand'), k = now(); if (key !== k) { key = k; pick.clear(); zone = 'hand'; btn = 'b-put'; }
+  if (st.ok && !st.ok.length && none !== k) { none = k; zone = 'btn'; btn = 'b-pass'; }      // 出せるカードがなければ、はじめから「パス」を選んでおく
   const hide = my.multi && (!mine() || !open()); hand = hide || !st.hc ? [] : st.hc; cur = cl(cur, 0, Math.max(0, hand.length - 1)); for (const c of pick) if (!hand.includes(c)) pick.delete(c);
   h.style.setProperty('--n', Math.max(8, hand.length));
   if (hide) return set(h, mine() ? `<p>${pno(my.id)}<b>${esc(st.s[st.turn][1])}</b>の番。ほかの人は、画面を見ないで。</p>` : '<p><small>番になったら、手札を開ける</small></p>');
@@ -59,19 +60,25 @@ function choose(c) {
     if (same && (!n || have.length < n)) pick.add(c);
     else if (same && c !== 52) { pick.delete(have.find(x => x !== 52)); pick.add(c); }
     else {
-      const all = c === 52 ? [52] : hand.filter(x => num(x) === num(c)); pick = new Set([c, ...all.filter(x => x !== c)].slice(0, n || 4));
+      const all = c === 52 ? [52] : hand.filter(x => num(x) === num(c) && ok(x)); pick = new Set([c, ...all.filter(x => x !== c)].slice(0, n || 4));
       if (n > pick.size && c !== 52 && hand.includes(52)) pick.add(52);
     }
   }
   again();
 }
+/* カードの強さの順。場のカードに勝てない数字は、うすくする */
+const ORDER = [3, 4, 5, 6, 7, 8, 9, 10, 'J', 'Q', 'K', 'A', 2];
+function order() {
+  const o = st.rev ? [...ORDER].reverse() : ORDER, c = st.f.find(c => c !== 52), at = c === undefined ? st.f.length ? 13 : -1 : o.indexOf(ORDER[((c >> 2) + 12) % 13]);
+  return `<p class="order${st.rev ? ' back' : ''}"><small>弱い</small>${o.map((t, i) => `<i class="${i > at ? 'on' : ''}">${t}</i>`).join('')}<small>強い</small></p>`;
+}
 const daifugo = {
   build, draw(s, m) {
     st = s; my = m; seats((i, n, score) => `<span class="ch">${+n}まい</span><small>${+score}点</small>`); cards();
     const f = st.f, last = st.who >= 0 && f.length ? st.s[st.who][1] : '';
-    set($('mid'), `<div class="cs">${f.length ? f.map(card).join('') : '<div class="card slot"></div>'}</div><p>${st.give ? (can() && open() ? `いらないカードを${st.give}まい選んで、わたす` : 'カードの交換中') : last ? `${esc(last)}が出した` : '何を出してもよい'}</p>${st.rev ? '<p class="rev">革命中：3が強く、2が弱い</p>' : ''}`);
-    const on = can(); buttons(cover([['b-put', st.give ? 'わたす' : pick.size > 1 ? `${pick.size}まい出す` : '出す', on && good(), 'go'], ['b-pass', 'パス', on && !!f.length && !st.give, '']])); mark();
-    return round() + who();
+    set($('mid'), `<div class="cs">${f.length ? f.map(card).join('') : '<div class="card slot"></div>'}</div><p>${st.give ? (can() && open() ? `いらないカードを${st.give}まい選んで、わたす` : 'カードの交換中') : last ? `${esc(last)}が出した` : '何を出してもよい'}</p>${order()}${st.rev || st.lock.length ? `<p>${st.rev ? '<b class="rev">革命中</b> ' : ''}${st.lock.length ? `<b class="rev lock">しばり：${st.lock.map(m => '♠♥♦♣'[m]).join('')}だけ</b>` : ''}</p>` : ''}`);
+    const on = can(); buttons(cover([['b-put', st.give ? 'わたす' : pick.size > 1 ? `${pick.size}まい出す` : '出す', on && good(), 'go'], ['b-pass', 'パス', on && !!f.length && !st.give, stuck() ? 'hot' : '']])); mark();
+    return round() + who() + (stuck() ? STUCK : '');
   }, press,
 };
 
@@ -82,8 +89,8 @@ const sevens = {
     st = s; my = m; seats((i, n, score) => `<span class="ch">${+n}まい</span><small>パス ${+st.ps[i]}/${D.PASS}${st.max > 1 ? `　${+score}点` : ''}</small>`); cards();
     const line = new Set(st.line);
     set($('mid'), `<div class="line">${['♠', '♥', '♦', '♣'].map((x, m) => NUM.map((t, i) => { const c = cardOf(i + 1, m), on = line.has(c); return `<i class="${on ? 'on' : ''}${m === 1 || m === 2 ? ' r' : ''}${c === st.new ? ' new' : ''}">${t}<small>${x}</small></i>`; }).join('')).join('')}</div>`);
-    const on = can(), me = st.s.findIndex(x => x[0] === my.id), left = D.PASS - (st.ps[me] ?? 0); buttons(cover([['b-pass', left > 0 ? `パス（あと${left}回）` : 'パスすると失格', on, left > 0 ? '' : 'bad']])); if (btn === 'b-put') btn = 'b-pass'; mark();
-    return round() + who() + (on && open() && !st.ok.length ? '（出せるカードがない）' : '');
+    const on = can(), me = st.s.findIndex(x => x[0] === my.id), left = D.PASS - (st.ps[me] ?? 0); buttons(cover([['b-pass', left > 0 ? `パス（あと${left}回）` : 'パスすると失格', on, left <= 0 ? 'bad' : stuck() ? 'hot' : '']])); if (btn === 'b-put') btn = 'b-pass'; mark();
+    return round() + who() + (stuck() ? STUCK : '');
   }, press,
 };
 

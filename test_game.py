@@ -184,9 +184,9 @@ def test_poker():
 
 
 # ---------- 大富豪・七並べ・神経衰弱 ----------
-def daifugo(*hands, field='', rev=False):
+def daifugo(*hands, field='', rev=False, ex=0):
     """手札を決めた卓。0 の番から"""
-    g = Daifugo(conf(g='daifugo', cpu=0, len=1), [(str(i), str(i)) for i in range(len(hands))], 1)
+    g = Daifugo(conf(g='daifugo', cpu=0, len=1, ex=ex), [(str(i), str(i)) for i in range(len(hands))], 1)
     g.seats.sort(key=lambda s: s.id)
     J = lambda t: [52 if x == 'JK' else C(x)[0] for x in t.split()]
     for s, h in zip(g.seats, hands):
@@ -232,6 +232,43 @@ def test_daifugo():
     assert g.turn == 1 and g.field == []
     g = daifugo('6s 9h', '9s 9d', 'Ks 2s', field='5c 5d')
     assert g.usable(g.seats[0]) == set() and g.usable(g.seats[1]) == set(C('9s 9d'))
+    # しばり
+    g = daifugo('6s 9h 4d', '7s 7h 9d', '8h Ks Ah JK', field='5s', ex=1)
+    g.do(0, '6s')
+    assert g.lock == {C('6s')[0] & 3}
+    g.do(1, '7h')                                    # ちがうマークは出せない
+    assert g.turn == 1
+    g.do(1, '7s')
+    assert g.usable(g.seats[2]) == {C('Ks')[0], 52}
+    g.do(2, 'Ks')
+    g.do(0, '')
+    g.do(1, '')
+    g.step(2)
+    assert not g.lock and g.usable(g.seats[2]) == set(g.seats[2].hand)
+    g = daifugo('6s 6h 9h', '7s 7d 7h Kc', '8h Ks Kh Kd JK', field='5s 5h', ex=1)
+    g.do(0, '6s 6h')
+    g.do(1, '7s 7d')
+    assert g.turn == 1
+    g.do(1, '7s 7h')
+    g.do(2, 'Kh JK')                                 # ジョーカーは、足りないマークの代わりになる
+    assert g.turn == 0 and g.field == [C('Kh')[0], 52]
+    g = daifugo('6s 9h', '7h', 'Ks 2s', field='5s')
+    g.do(0, '6s')
+    assert not g.lock                                # 選んでいなければ、しばりはない
+    # 都落ち
+    for ex in (0, 2):
+        g = daifugo('9s', '6d 7d', 'Ks 2s', '4s 4h', field='5s', ex=ex)
+        g.no, g.king = 2, g.seats[2]
+        g.do(0, '9s')
+        assert g.seats[0].place == 1 and (g.seats[2].place, len(g.seats[2].hand)) == ((4, 0) if ex else (0, 2))
+    g.do(1, '')
+    g.do(3, '')
+    g.step(2)
+    g.do(1, '6d')
+    g.do(3, '')
+    g.step(2)
+    g.do(1, '7d')
+    assert [s.place for s in g.seats] == [1, 2, 4, 3] and g.ph == 'show' and g.seats[2].won == 0
     # 2回目のカード交換
     g = Daifugo(conf(g='daifugo', cpu=0, len=2), [(str(i), str(i)) for i in range(4)], 5)
     for i, s in enumerate(g.seats):
@@ -290,13 +327,26 @@ def test_memory():
     assert g.seats[g.turn] is not me and g.up == []
 
 
+def test_tally():
+    """この部屋の成績。CPUと、ぬけた人は数えない"""
+    import server
+    from types import SimpleNamespace as N
+    r = server.Room('rm-test')
+    r.players = [N(id='a'), N(id='b')]
+    r.count({'g': 'othello', 'win': 1, 'who': [['a', ''], ['b', '']]})
+    r.count({'g': 'othello', 'win': -1, 'who': [['a', ''], ['cpu', '']]})
+    r.count({'g': 'poker', 'who': [['a', '', 0, 9], ['cpu0', '', 1, 8], ['b', '', 0, 0]]})
+    r.count({'g': 'sevens', 'who': [['b', '', 0, 3, 1], ['a', '', 0, 3, 1], ['out1', '', 1, 0, 3]]})
+    assert r.scores() == [['a', 2, 4], ['b', 2, 3]]
+
+
 def test_trump():
     """でたらめに遊んでも、必ず終わる。ほかの人の手札は、どこにも入らない"""
     for kind in ('daifugo', 'sevens', 'memory'):
         for seed in range(60):
             r = random.Random(seed)
             n, a = r.randint(1, 4), data.GAMES[kind]
-            g = game.make(conf(g=kind, lv=r.randint(0, 2), cpu=max(a['min'] - n, r.randint(0, 4 - n)), len=r.choice(a['lens'])), [(str(i), '人') for i in range(n)], seed)
+            g = game.make(conf(g=kind, ex=r.randint(0, 3), lv=r.randint(0, 2), cpu=max(a['min'] - n, r.randint(0, 4 - n)), len=r.choice(a['lens'])), [(str(i), '人') for i in range(n)], seed)
             for _ in range(50000):
                 g.step(.3)
                 if g.over:
@@ -451,7 +501,7 @@ async def net():
 
 
 if __name__ == '__main__':
-    for f in (test_rule, test_othello, test_hand, test_pots, test_order, test_secret, test_poker, test_daifugo, test_sevens, test_memory, test_trump):
+    for f in (test_rule, test_othello, test_hand, test_pots, test_order, test_secret, test_poker, test_daifugo, test_sevens, test_memory, test_tally, test_trump):
         f()
         print('OK', f.__name__)
     asyncio.run(net())

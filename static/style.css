@@ -12,7 +12,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 #info{flex:1;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#net{font-size:12px;opacity:.65;white-space:nowrap}
 #top button,#stamps button{border:0;background:#0004;border-radius:9px;width:44px;height:44px;font-size:20px}
 #stamps{position:fixed;top:54px;right:10px;z-index:4;background:var(--wood);padding:6px;border-radius:11px;display:flex;gap:5px;box-shadow:0 6px 20px #0008}
-#msg{position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:6;background:#160e0af2;border-radius:9px;padding:9px 16px;max-width:92vw;text-align:center}#msg:empty{display:none}
+#msg{position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:6;background:#160e0a;border-radius:9px;padding:9px 16px;max-width:92vw;text-align:center}#msg:empty{display:none}#top:not([hidden])~#msg{top:4px;min-height:44px;display:grid;place-items:center;padding:4px 16px;max-width:min(560px,calc(100vw - 130px));line-height:1.35}#top:not([hidden])~#msg:empty{display:none}
 #table{position:fixed;inset:52px 0 0;padding:0 10px max(10px,env(safe-area-inset-bottom))}
 .bubble{position:absolute;right:-6px;top:-16px;font-size:30px;animation:pop .25s;z-index:2}@keyframes pop{from{transform:scale(0)}}
 
@@ -50,7 +50,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disa
 
 /* 大富豪・七並べ・神経衰弱 */
 .trump{display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);gap:8px;max-width:1120px;margin:auto}
-#mid{background:radial-gradient(ellipse,var(--felt),var(--felt2));border:8px solid #1c120d;border-radius:40px;display:grid;place-content:center;justify-items:center;gap:6px;min-height:0;box-shadow:0 10px 30px #0007}#mid p{margin:0;text-align:center}.rev{background:var(--red);border-radius:6px;padding:2px 12px;font-weight:700}
+#mid{background:radial-gradient(ellipse,var(--felt),var(--felt2));border:8px solid #1c120d;border-radius:40px;display:grid;place-content:center;justify-items:center;gap:6px;min-height:0;box-shadow:0 10px 30px #0007}#mid p{margin:0;text-align:center}.order{display:flex;gap:3px;align-items:center;justify-content:center;font:700 14px Georgia,serif}.order i{font-style:normal;min-width:20px;padding:1px 0;border-radius:4px;opacity:.38}.order i.on{opacity:1;background:#0003}.order small{font:12px system-ui,sans-serif;opacity:.8;margin:0 4px;white-space:nowrap}.order.back{color:#ffb3a5}.rev.lock{background:var(--brass);color:#1d1a18}#btns .hot{background:#2f8062}.rev{background:var(--red);border-radius:6px;padding:2px 12px;font-weight:700}
 #mid .cs{--w:84px}.card.jk{color:#7a4bb0}.card.jk span{font-size:calc(var(--w)*.22)}
 #hand{--w:min(64px,calc((100vw - 30px)/var(--n) - 5px));display:flex;flex-wrap:wrap;gap:5px;justify-content:center;align-items:end;min-height:96px;padding-top:14px}#hand p{align-self:center;text-align:center;margin:0}
 #hand .card{border:0;padding:0;animation:none;transition:translate .12s}#hand .card.no{filter:brightness(.62)}#hand .card.up{translate:0 -14px;box-shadow:0 0 0 3px var(--brass)}#hand .card.can:hover{translate:0 -6px}#hand .card.can.up:hover{translate:0 -14px}
@@ -95,5 +95,6 @@ body.pad #box :focus{outline:4px solid #c98b22;outline-offset:2px}
 @media(max-height:660px) and (min-width:761px){#mine .cs{--w:56px}.cs{--w:48px}}
 @media(max-height:660px) and (max-width:760px){#mine .cs{--w:52px}.cs{--w:44px}#acts button{min-height:46px}}
 @media(max-height:660px) and (max-width:600px){#hand{--w:min(38px,calc((100vw - 60px)/9));gap:4px}}
-@media(max-height:480px){.trump .seat .ch{white-space:nowrap}.trump .seat{display:flex;gap:4px 10px;align-items:center;padding:4px 10px}.trump .seat small{display:none}.trump .seat .la{min-height:0;font-size:12px}.trump #mid{border-width:4px;border-radius:14px;gap:2px}.trump #mid .cs{--w:44px}.trump .line{--c:min(56px,calc((100vw - 60px)/13 - 3px))}.trump .line i{height:23px;min-height:0;display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px}.trump #hand{--w:min(42px,calc((100vw - 30px)/var(--n) - 5px));min-height:70px;padding-top:10px}.trump #btns,.trump #btns button{min-height:42px}}
+@media(max-width:760px){#top:not([hidden])~#msg{left:6px;right:112px;transform:none;max-width:none;font-size:14px;padding:4px 10px}.order{gap:1px;font-size:13px}.order i{min-width:17px}.order small{margin:0 2px;font-size:11px}}
+@media(max-height:480px){.order{display:none}.trump .seat .ch{white-space:nowrap}.trump .seat{display:flex;gap:4px 10px;align-items:center;padding:4px 10px}.trump .seat small{display:none}.trump .seat .la{min-height:0;font-size:12px}.trump #mid{border-width:4px;border-radius:14px;gap:2px}.trump #mid .cs{--w:44px}.trump .line{--c:min(56px,calc((100vw - 60px)/13 - 3px))}.trump .line i{height:23px;min-height:0;display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px}.trump #hand{--w:min(42px,calc((100vw - 30px)/var(--n) - 5px));min-height:70px;padding-top:10px}.trump #btns,.trump #btns button{min-height:42px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

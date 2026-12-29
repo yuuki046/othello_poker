@@ -41,7 +41,7 @@ def shot(no):
         g.wait_for_timeout(600)
         g.screenshot(path=str(HERE / f'test_{no + i}.png'))
         w = g.evaluate("""()=>[...document.querySelectorAll('#table *,#top *')].filter(e=>{const r=e.getBoundingClientRect();
-return r.width&&!e.closest('.disc')&&(r.right>innerWidth+1||r.left<-1||r.bottom>innerHeight+1)}).map(e=>e.id||e.className)""")
+return r.width&&!e.closest('.disc')&&!e.closest('.la')&&(r.right>innerWidth+1||r.left<-1||r.bottom>innerHeight+1)}).map(e=>e.id||e.className)""")
         ok(f'画面からはみ出さない（写真{no + i}）', not w, w[:5] if w else '')
 
 

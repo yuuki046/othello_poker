@@ -76,6 +76,9 @@ def net(br):
         a.wait_for_function('k=>TEST.srv.cf.g===k', arg=kind)
         a.select_option('#c-len', size)
         a.select_option('#c-cpu', cpu)
+        if kind == 'daifugo':
+            a.select_option('#c-ex', '3')
+            b.wait_for_function("document.getElementById('box').innerText.includes('しばりと都落ち')")
         a.wait_for_function('([l,c])=>TEST.srv.cf.len===+l&&TEST.srv.cf.cpu===+c', arg=[size, cpu])
         if not k:
             shot(a, 41)
@@ -86,10 +89,11 @@ def net(br):
             ok(f'{kind}：自分の手札だけが届く', all(g.locator('#hand .card').count() == g.evaluate('TEST.srv.st.hc.length') > 0 and g.evaluate("TEST.srv.st.s.every(s=>typeof s[4]==='number')") for g in (a, b)))
         else:
             ok('memory：ふせたカードの中身は届かない', all(g.evaluate('TEST.srv.st.bd.filter(c=>c>=0).length') <= 2 for g in (a, b)))
-        n, end, old = 0, time.time() + 50, None
+        n, end, old, marks = 0, time.time() + 50, None, []
         while time.time() < end:
             r = [g.evaluate(STEP) for g in (a, b)]
             n += 1
+            marks.append(a.title().startswith('★'))
             if n == 60:
                 shot(a, 42 + k * 2)
                 shot(b, 43 + k * 2)
@@ -98,13 +102,16 @@ def net(br):
             if r[0] == 'end':
                 break
             a.wait_for_timeout(45)
+        ok(f'{kind}：番がページの名前に出る', any(marks))
         for g in (a, b):
             g.wait_for_function("TEST.srv.ph==='end'")
+        ok(f'{kind}：終わると名前がもどる', a.title() == 'オセロ＆ポーカー', a.title())
         res = a.evaluate('TEST.srv.res.who')
         ok(f'{kind}：最後まで遊べる', res[0][4] == 1, [w[1:] for w in res])
         if old:
             ok(f'{kind}：切れても、もどれた', b.evaluate('TEST.me.id') != old and any(w[0] == b.evaluate('TEST.me.id') for w in res))
         ok(f'{kind}：2人とも記録が残る', all(g.evaluate('k=>TEST.S.c[k][0]', kind) == 1 for g in (a, b)), [g.evaluate('TEST.S.pt') for g in (a, b)])
+    ok('部屋の成績が出る', all(g.inner_text('#tally').count('3回') == 2 for g in (a, b)), a.inner_text('#tally'))
     shot(b, 48)
     a.click('#rule')
     a.click('#r-daifugo')

@@ -36,6 +36,7 @@ const SFX = {
   bet: () => { tone(2100, .05, 'triangle', .12); tone(2600, .06, 'triangle', .1, 2600, .06); }, check: () => tone(300, .06, 'triangle', .2, 200), fold: () => tone(500, .12, 'triangle', .08, 200),
   win: () => [660, 880].forEach((f, i) => tone(f, .25, 'sine', .12, f, i * .12)), turn: () => tone(990, .22, 'sine', .1), say: () => tone(760, .08, 'sine', .08, 1100),
   card: () => tone(1500, .05, 'square', .05, 600), flip: () => tone(1300, .05, 'square', .04, 700), skip: () => tone(420, .1, 'triangle', .1, 260), cut: () => tone(900, .2, 'triangle', .14, 200), dead: () => tone(260, .35, 'triangle', .16, 90),
+  lock: () => tone(700, .12, 'square', .05, 900), fall: () => tone(260, .35, 'triangle', .16, 90),
   rev: () => [330, 440, 660].forEach((f, i) => tone(f, .2, 'square', .05, f, i * .1)), pair: () => [880, 1175].forEach((f, i) => tone(f, .18, 'sine', .12, f, i * .1)),
   end: () => [523, 659, 784].forEach((f, i) => tone(f, .3, 'sine', .15, f, i * .13)),
 };
@@ -107,6 +108,8 @@ function snap(st) {
     if (k === 'pass') say(`${st.who[a][1]}は打てる所がないので、パス`);
     if (k === 'cut') say(`${a}：場を流して、もう一度出せる`);
     if (k === 'rev') say(a ? '革命！ 強さが逆になった' : '革命返し！ 強さがもとにもどった');
+    if (k === 'lock') say(`しばり：${a.map(m => '♠♥♦♣'[m]).join('')}だけ出せる`);
+    if (k === 'fall') say(`${a}は都落ち。1位になれなかったので、最下位`);
     if (k === 'dead') say(`${a}は失格。手札は、場にならべた`);
     if (k === 'late') say('時間切れなので、かわりに進めた');
   }
@@ -147,6 +150,7 @@ function dropAll() { for (const q of subs) drop(q); }
 /* コントローラーを人に割り当てる。ほかの人が使っていたら、入れかえる */
 function give(q, pad) { const o = pad === null ? null : players().find(o => o.pad === pad && o !== q); if (o) o.pad = q.pad; q.pad = pad; if (pad !== null) { Pad.shake(pad); say(`コントローラー${pad + 1} → ${tagOf(q)}`); } menu(); draw(); }
 
+const title = on => { const t = (on ? '★あなたの番 ' : '') + D.TITLE; if (document.title !== t) document.title = t; };      // ほかのページを見ていても、番に気づけるように
 const turnId = st => (st.s || st.who)[st.turn]?.[0];
 let actor = P1;      // いま操作する人。このPCの人の番でないときは、前の人のまま
 /* 届いた中で、いちばん新しいようすを描く。手札とボタンは、本人の通信に届いた物だけを使う */
@@ -157,6 +161,7 @@ function draw() {
   actor = players().find(q => q.id === turnId(st)) || (players().includes(actor) ? actor : P1);
   const mine = all.includes(actor) ? actor.cur.st : {}, same = mine.tn === st.tn;
   Table.draw({ ...st, hc: mine.hc, hn: mine.hn, ac: same ? mine.ac : undefined, ok: same ? mine.ok : st.g === 'othello' ? st.ok : undefined }, TABLE);
+  title(Table.turn());
   if (Table.turn() && st.tn !== turn) { turn = st.tn; SFX.turn(); if (multi() && actor.pad !== null) Pad.shake(actor.pad); }
 }
 const TABLE = {
@@ -185,7 +190,7 @@ const RULE = {
   othello: '<p>相手の石をはさむと、自分の色になる。光っている点が、打てる所。最後に石が多いほうの勝ち。</p>',
   poker: `<p>テキサスホールデム。自分だけの2まいと、場の5まい。合わせた7まいから、いちばん強い5まいで勝負する。</p>
   <p><b>チェック</b>：何も出さずに続ける<br><b>コール</b>：ほかの人と同じ数を出す<br><b>レイズ</b>：もっと多く出す<br><b>降りる</b>：この回はあきらめる。出した分はもどらない</p><p><small>チップはゲームの中だけの点。</small></p>`,
-  daifugo: `<p>前の人より強いカードを、同じまい数だけ出す。先に手札をなくした人の勝ち。</p><p><b>強さ</b>：3がいちばん弱く、4、5…K、A、2 の順に強い。ジョーカーは1まいならいちばん強く、ほかのカードの代わりにもなる。<br><b>同じ数字</b>は、2〜4まいまとめて出せる。<br><b>パス</b>すると、場が流れるまで出せない。<br><b>8切り</b>：8を出すと場が流れ、続けて出せる。<br><b>革命</b>：4まい以上まとめて出すと、強さが逆になる。<br><b>スペードの3</b>：1まいのジョーカーに勝てる。<br><b>カード交換</b>：2回目からは、大貧民が強いカードを、大富豪がいらないカードをわたす。</p><p><small>階段・しばり・都落ちはなし。3人より少ないときは、CPUが入る。</small></p>`,
+  daifugo: `<p>前の人より強いカードを、同じまい数だけ出す。先に手札をなくした人の勝ち。</p><p><b>強さ</b>：3がいちばん弱く、4、5…K、A、2 の順に強い。ジョーカーは1まいならいちばん強く、ほかのカードの代わりにもなる。<br><b>同じ数字</b>は、2〜4まいまとめて出せる。<br><b>パス</b>すると、場が流れるまで出せない。<br><b>8切り</b>：8を出すと場が流れ、続けて出せる。<br><b>革命</b>：4まい以上まとめて出すと、強さが逆になる。<br><b>スペードの3</b>：1まいのジョーカーに勝てる。<br><b>カード交換</b>：2回目からは、大貧民が強いカードを、大富豪がいらないカードをわたす。</p><p>部屋で、次のルールも足せる。<br><b>しばり</b>：前の人と同じマークで出すと、場が流れるまで、そのマークしか出せない。<br><b>都落ち</b>：2回目から。前の大富豪が1位になれなかったら、すぐに最下位になる。</p><p><small>階段はなし。3人より少ないときは、CPUが入る。</small></p>`,
   sevens: `<p>7のとなりから、同じマークの数字を順にならべる。先に手札をなくした人の勝ち。</p><p>明るいカードが、いま出せるカード。<br><b>パス</b>は${D.PASS}回まで。出せるときにパスして、ほかの人を止めてもよい。<br>${D.PASS + 1}回目のパスで<b>失格</b>になり、手札は全部、場にならぶ。<br>Aの先とKの先は、つながらない。</p><p><small>3人より少ないときは、CPUが入る。</small></p>`,
   memory: '<p>カードを2まいめくる。同じ数字なら自分の物になり、もう1回めくれる。ちがったら、次の人の番。たくさん取った人の勝ち。</p>',
 };
@@ -219,10 +224,10 @@ function confHtml(lead, who) {
   const c = srv.cf; if (!c) return ''; const nm = id => id === 'cpu' ? 'コンピューター' : esc(who.find(p => p.peer === id)?.presence.n || 'ゲスト'), cpu = c.b === 'cpu' || c.w === 'cpu';
   const pick = (k, label, list, now) => `<label class="row"><span>${label}</span><select id="c-${k}" data-set="${k}">${list.map(([v, t]) => `<option value="${esc(v)}" ${v === now ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const G = D.GAMES[c.g], count = v => v + G.unit, lv = c.g === 'memory' ? c.cpu > 0 : c.g === 'othello' && cpu;
-  if (!lead) return `<p><b>${G.name}</b><br>${c.g === 'othello' ? `黒：${nm(c.b)}　白：${nm(c.w)}` : `${count(c.len)}　コンピューター${c.cpu}人`}${lv ? `<br>コンピューターの強さ：${D.LEVELS[c.lv]}` : ''}</p>`;
+  if (!lead) return `<p><b>${G.name}</b><br>${c.g === 'othello' ? `黒：${nm(c.b)}　白：${nm(c.w)}` : `${count(c.len)}　コンピューター${c.cpu}人`}${c.g === 'daifugo' ? `<br>ルール：${D.EXTRA[c.ex]}` : ''}${lv ? `<br>コンピューターの強さ：${D.LEVELS[c.lv]}` : ''}</p>`;
   const seat = [...who.map(p => [p.peer, nm(p.peer)]), ['cpu', 'コンピューター']], n = who.length, level = lv ? pick('lv', 'CPUの強さ', D.LEVELS.map((t, i) => [i, t]), c.lv) : '';
   return games('g', c.g) + (c.g === 'othello' ? pick('b', '黒（先）', seat, c.b) + pick('w', '白', seat, c.w) + level + '<button class="sub" id="swap">黒と白を入れかえる</button>' + (n > 2 ? '<p><small>オセロは2人で打つ。ほかの人は見る。</small></p>' : '')
-    : pick('len', c.g === 'memory' ? 'まい数' : '回数', [...G.lens].sort((a, b) => a - b).map(v => [v, count(v)]), c.len) + pick('cpu', 'CPUの数', Array.from({ length: D.MAX_ROOM - n + 1 }, (_, i) => [i, i + '人']).filter(a => a[0] + n >= G.min), c.cpu) + level);
+    : pick('len', c.g === 'memory' ? 'まい数' : '回数', [...G.lens].sort((a, b) => a - b).map(v => [v, count(v)]), c.len) + pick('cpu', 'CPUの数', Array.from({ length: D.MAX_ROOM - n + 1 }, (_, i) => [i, i + '人']).filter(a => a[0] + n >= G.min), c.cpu) + (c.g === 'daifugo' ? pick('ex', 'ルール', D.EXTRA.map((t, i) => [i, t]), c.ex) : '') + level);
 }
 const boss = () => players().find(q => q.id && q.id === srv.ld);      // このPCの人がリーダーなら、その人
 const quitter = () => { const w = P1.cur?.st.who; return w && (w.some(x => x[0] === actor.id) ? actor : players().find(q => w.some(x => x[0] === q.id))); };
@@ -233,6 +238,11 @@ function resHtml() {
   if (r.g !== 'poker') { const top = r.who.filter(w => w[4] === 1), p = at < 0 ? 0 : r.who[at][4]; return `<h1>${top.length > 1 && (p === 1 || many) ? '引き分け' : p > 1 && !many ? `あなたは${p}位` : p === 1 && !many ? 'あなたの優勝' : `${esc(top[0][1])}の優勝`}</h1><p>${r.who.map(w => `${+w[4]}位　${esc(w[1])}　<b>${+w[3]}${D.GAMES[r.g].point}</b>`).join('<br>')}</p>${got}`; }
   return `<h1>${at < 0 || many ? `${esc(r.who[0][1])}の優勝` : at ? `あなたは${at + 1}位` : 'あなたの優勝'}</h1><p>${r.who.map((w, i) => `${i + 1}位　${esc(w[1])}　<b>${+w[3]}</b>`).join('<br>')}</p>${got}`;
 }
+/* この部屋で続けて遊んだ成績。2回目から出す */
+function tallyHtml(who) {
+  const t = (srv.tl || []).map(([id, w, n]) => [who.find(p => p.peer === id)?.presence.n, w, n]).filter(x => x[0]).sort((a, b) => b[1] - a[1]);
+  return t.some(x => x[2] > 1) ? `<h2>この部屋の成績</h2><p id="tally">${t.map(([n, w, c]) => `${esc(n)}　<b>${+w}勝</b> <small>（${+c}回）</small>`).join('<br>')}</p>` : '';
+}
 const COVER = '<p class="tell">同じ画面で遊ぶので、番になるたびに手札をふせる。本人が「手札を見る」を押すと開く。</p>';
 /* このPCで遊ぶ人と、コントローラーの割り当て */
 function localHtml(count) {
@@ -242,7 +252,7 @@ function localHtml(count) {
     ${room ? `<button class="sub" id="add">${next}P を足す（このPCでいっしょに遊ぶ）</button>` : ''}<p><small>${!Pad.can ? 'このブラウザやアドレスでは、コントローラーを使えない。http://localhost:8000 か https:// のアドレスで開いて。' : `コントローラーは、つないでから何かボタンを押すと見つかる（いま${pads.length}台）。${P1.pad === null ? '下のボタンで 1P、左のボタンで新しい人' : '下のボタンで、新しい人'}として入る。`}</small></p>`;
 }
 function menu() {
-  const b = $('box'), play = !!room && srv.ph === 'play', on = play && view === 'home'; $('menu').hidden = on; $('top').hidden = !play; $('table').hidden = !(room && (play || srv.res)); if (!play) $('stamps').hidden = true; if (on) return;
+  const b = $('box'), play = !!room && srv.ph === 'play', on = play && view === 'home'; if (!play) title(false); $('menu').hidden = on; $('top').hidden = !play; $('table').hidden = !(room && (play || srv.res)); if (!play) $('stamps').hidden = true; if (on) return;
   const typed = $('name')?.value, addr = $('addr')?.value, act = document.activeElement, focus = act?.id, half = act?.dataset?.nm ? act.value : null; let h;
   if (retry) h = '<h1>つなぎ直している</h1><p>そのまま待ってください。</p><button class="sub" id="stop">やめる</button>';
   else if (view === 'look') h = lookHtml();
@@ -250,7 +260,7 @@ function menu() {
   else if (play) h = `<h1>メニュー</h1><button id="on">続ける</button><button class="sub" id="rule">遊び方と役</button><button class="sub" id="turn">コントローラーの決定：${S.turn ? '右のボタン' : '下のボタン'}</button><button class="sub" id="mute">音：${S.mute ? 'なし' : 'あり'}</button>${quitter() ? `<button class="sub" id="giveup">${multi() ? `${tagOf(quitter())}が` : ''}${sure ? '本当に降参する' : '降参する'}</button>` : ''}<button class="sub" id="out">部屋を出る</button>`;
   else if (room) {
     const lead = !!boss(), who = room.peers().filter(p => p.kind !== 'server');
-    h = resHtml() + confHtml(lead, who) + `<button id="go" ${lead ? '' : 'disabled'}>${lead ? (srv.res ? 'もう一度' : '始める') : 'リーダーが始めるのを待っている'}</button>
+    h = resHtml() + tallyHtml(who) + confHtml(lead, who) + `<button id="go" ${lead ? '' : 'disabled'}>${lead ? (srv.res ? 'もう一度' : '始める') : 'リーダーが始めるのを待っている'}</button>
       <h2>いる人（${who.length}/${D.MAX_ROOM}）</h2><ul class="who">${who.map(p => `<li>${badge(Rank.look(p.peer === me.id ? Rank.pack(S) : p.presence.lk))}${esc(p.presence.n || 'ゲスト')}${players().some(q => q.id === p.peer) ? '<small>（このPC）</small>' : ''}</li>`).join('')}</ul>${localHtml(who.length)}${multi() ? ({ poker: '<p class="tell">同じ画面で遊ぶので、手札はふせておく。押している間だけ見える。</p>', daifugo: COVER, sevens: COVER }[srv.cf?.g] || '') : ''}<button class="sub" id="look">階級と個性</button><button class="sub" id="rule">遊び方と役</button><button class="sub" id="out">部屋を出る</button>`;
   } else if (view === 'host') h = `<h1>友だちのサーバーにつなぐ</h1><p>友だちから送られたアドレスを入れると、自分の記録のまま、いっしょに遊べる。</p>${tell(netMsg)}
     <input id="addr" autocomplete="off" spellcheck="false" placeholder="https://～.trycloudflare.com" aria-label="友だちのアドレス"><button id="link">つなぐ</button><button class="sub" id="home">もどる</button>`;
