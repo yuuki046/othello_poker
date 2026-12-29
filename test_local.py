@@ -150,7 +150,7 @@ try:
         g.click('#add')
         g.wait_for_function('TEST.players().length===3&&TEST.players()[2].room')
         ok('コントローラーのない人も足せる', pads() == [[1, 0], [2, 2], [3, None]] and g.locator('#add').count() == 0)
-        g.click('#g-p')
+        g.click('#g-poker')
         g.wait_for_selector('#c-len')
         shot(g, 34)
         g.click('#go')

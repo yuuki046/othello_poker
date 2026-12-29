@@ -4,7 +4,7 @@
 const D = DATA, pick = (list, i) => list[i] || list[0];
 const rank = pt => { let i = 0; while (D.RANKS[i + 1] && pt >= D.RANKS[i + 1][0]) i++; return i; };
 /* 称号を使えるか。順番は data.py の TITLES と同じ */
-const GOT = [() => true, s => s.o[0] >= 1, s => s.o[0] >= 20, s => s.lv[2] >= 1, s => s.p[1] >= 5, s => s.bh >= 6, s => s.hu >= 10];
+const GOT = [() => true, s => s.o[0] >= 1, s => s.o[0] >= 20, s => s.lv[2] >= 1, s => s.p[1] >= 5, s => s.bh >= 6, s => s.hu >= 10, ...['daifugo', 'sevens', 'memory'].map(g => s => s.c[g][1] >= 5)];
 const open = { title: (s, i) => GOT[i]?.(s), mark: (s, i) => rank(s.pt) >= D.MARKS[i]?.[2], back: (s, i) => rank(s.pt) >= D.BACKS[i]?.[2] };
 /* 部屋の人に見せる形（文字）と、その読み方。人から届くので、表にない番号は 0 にする */
 const pack = s => [rank(s.pt), s.title, s.mark, s.back].join();
@@ -17,6 +17,9 @@ function count(s, res, id) {
     const r = res.win < 0 ? 2 : res.win === at ? 0 : 1; s.o[r]++;
     pt = r === 2 ? P.draw : r === 1 ? (foe ? P.lose : 0) : foe ? P.human : P.cpu[res.lv];
     if (!r) { if (foe) s.hu++; else s.lv[res.lv]++; }
+  } else if (s.c[res.g]) {               // 大富豪・七並べ・神経衰弱。同じ点なら、同じ順位
+    const n = res.who[at][4] - 1; s.c[res.g][0]++; if (!n) { s.c[res.g][1]++; if (foe) s.hu++; }
+    pt = P.poker[n] + (!n && foe ? P.poker_human : 0);
   } else {
     const w = res.who[at]; s.p[0]++; if (!at) { s.p[1]++; if (foe) s.hu++; }
     s.bh = Math.max(s.bh, w[4]); s.bc = Math.max(s.bc, w[3]); pt = P.poker[at] + (!at && foe ? P.poker_human : 0);

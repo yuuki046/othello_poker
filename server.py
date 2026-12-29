@@ -98,9 +98,10 @@ class Room:
         # みんなに見せるようす。ph=場面（lobby・play・end）ld=リーダー gid=1回ごとに変わる番号 res=結果
         self.state = {'ph': 'lobby', 'ld': '', 'n': '', 'gid': '', 'res': None, 'nt': None, 'cf': None}
         self.notes = 0
-        # g=ゲーム cpu=ポーカーのCPUの数 len=ポーカーの回数
+        # g=ゲーム cpu=CPUの数（オセロのほか） len=回数かまい数（ゲームごと）
         # b w=黒と白の人（id か 'cpu'。空なら、いる人から決める）lv=CPUの強さ sw=黒と白を入れかえる
-        self.conf = {'g': 'othello', 'b': '', 'w': '', 'lv': 1, 'sw': 0, 'cpu': 1, 'len': data.LENGTHS[0]}
+        self.conf = {'g': 'othello', 'b': '', 'w': '', 'lv': 1, 'sw': 0, 'cpu': 1}
+        self.lens = {g: a['lens'][0] for g, a in data.GAMES.items()}
 
     def tell(self, p, **o):
         """1人にだけ知らせる"""
@@ -135,15 +136,17 @@ class Room:
             if not seat[i]:
                 seat[i] = rest.pop(0) if rest else 'cpu'
         n = len(ids)
-        return {'g': c['g'], 'b': seat[0], 'w': seat[1], 'lv': c['lv'], 'len': c['len'],
-                'cpu': max(2 - n, min(data.MAX_ROOM - n, c['cpu']))}
+        return {'g': c['g'], 'b': seat[0], 'w': seat[1], 'lv': c['lv'], 'len': self.lens[c['g']],
+                'cpu': max(data.GAMES[c['g']]['min'] - n, min(data.MAX_ROOM - n, c['cpu']))}
 
     def set_conf(self, d):
         """リーダーが、設定を変えた"""
         c, now = self.conf, self.setting()
-        for k, good in (('g', ['othello', 'poker']), ('lv', range(len(data.LEVELS))), ('cpu', range(data.MAX_ROOM)), ('len', data.LENGTHS)):
+        for k, good in (('g', list(data.GAMES)), ('lv', range(len(data.LEVELS))), ('cpu', range(data.MAX_ROOM))):
             if type(d.get(k)) in (int, str) and d[k] in good:
                 c[k] = d[k]
+        if type(d.get('len')) is int and d['len'] in data.GAMES[c['g']]['lens']:
+            self.lens[c['g']] = d['len']
         for a, o in (('b', 'w'), ('w', 'b')):
             who = d.get(a)
             if who == 'cpu' or who in [p.id for p in self.players]:

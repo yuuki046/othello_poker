@@ -19,6 +19,7 @@ import game
 from cards import equity, hand
 from game import Othello, Poker
 from othello import START, bits, flips, moves
+from trump import Daifugo, Memory, Sevens
 
 
 
@@ -182,6 +183,138 @@ def test_poker():
     game.equity = equity
 
 
+# ---------- 大富豪・七並べ・神経衰弱 ----------
+def daifugo(*hands, field='', rev=False):
+    """手札を決めた卓。0 の番から"""
+    g = Daifugo(conf(g='daifugo', cpu=0, len=1), [(str(i), str(i)) for i in range(len(hands))], 1)
+    g.seats.sort(key=lambda s: s.id)
+    J = lambda t: [52 if x == 'JK' else C(x)[0] for x in t.split()]
+    for s, h in zip(g.seats, hands):
+        s.hand, s.last = J(h), ''
+    g.field, g.who, g.rev = J(field), len(hands) - 1 if field else -1, rev
+    g.go(0)
+    g.do = lambda i, t: g.act(str(i), 'card' if t else 'pass', [g.tn, J(t)])
+    return g
+
+
+def test_daifugo():
+    g = daifugo('4s 4h 9c JK', '5s 5h 8d', 'Ks 2s 3s', field='5c')
+    g.do(0, '4s')                                    # 弱いカード、まい数ちがいは出せない
+    g.do(0, '4s 4h')
+    g.do(1, '8d')                                    # 番でない人
+    assert g.turn == 0 and len(g.seats[0].hand) == 4
+    g.do(0, '9c')
+    assert g.turn == 1 and g.field == C('9c')
+    g.do(1, '')
+    g.do(2, '2s')
+    g.do(0, 'JK')
+    g.do(1, '')                                      # 一度パスしたら、場が流れるまで番がこない（1 は飛ばされる）
+    assert g.turn == 2
+    g.do(2, '3s')                                    # ジョーカーに勝てるのは、スペードの3だけ
+    assert g.then and g.field == C('3s')
+    g.step(2)
+    assert g.field == [] and g.turn == 2
+    g = daifugo('8s 4h 5h', '5s 6d', 'Ks 2s', field='7c')
+    g.do(0, '8s')                                    # 8切り。同じ人から
+    g.step(2)
+    assert g.field == [] and g.turn == 0
+    g = daifugo('6s 6h 6d JK 3c', '4s Ks', '5d 2s')
+    g.do(0, '6s 6h 6d JK')                           # 革命（ジョーカー入り）
+    assert g.rev
+    g.do(1, '')
+    g.do(2, '')
+    g.step(2)
+    g.do(0, '3c')                                    # 革命中の3は強い。あがり
+    assert g.seats[0].place == 1 and g.usable(g.seats[1]) == set()
+    g.do(1, '')
+    g.do(2, '')                                      # 出した人があがっていたら、次の人から
+    g.step(2)
+    assert g.turn == 1 and g.field == []
+    g = daifugo('6s 9h', '9s 9d', 'Ks 2s', field='5c 5d')
+    assert g.usable(g.seats[0]) == set() and g.usable(g.seats[1]) == set(C('9s 9d'))
+    # 2回目のカード交換
+    g = Daifugo(conf(g='daifugo', cpu=0, len=2), [(str(i), str(i)) for i in range(4)], 5)
+    for i, s in enumerate(g.seats):
+        s.place = i + 1
+    g.next_round()
+    assert g.turn == 0 and len(g.gives) == 2 and len(g.seats[0].hand) + len(g.seats[3].hand) in (26, 27, 28)
+    n = [len(s.hand) for s in g.seats]
+    g.act('0' if g.seats[0].id == '0' else g.seats[0].id, 'card', [g.tn, g.seats[0].hand[:1]])      # 2まいでないと、わたせない
+    assert g.turn == 0
+    g.act(g.seats[0].id, 'card', [g.tn, g.seats[0].hand[:2]])
+    assert g.turn == 1 and len(g.seats[0].hand) == n[0] - 2 and len(g.seats[3].hand) == n[3] + 2
+    g.act(g.seats[1].id, 'card', [g.tn, g.seats[1].hand[:1]])
+    assert not g.gives and g.turn == 3 and sum(len(s.hand) for s in g.seats) == 53      # 大貧民から始める
+
+
+def test_sevens():
+    g = Sevens(conf(g='sevens', cpu=0, len=1), [(str(i), str(i)) for i in range(3)], 1)
+    a, b, c = g.seats
+    assert sum(len(s.hand) for s in g.seats) == 48 and len(g.line) == 4
+    a.hand, b.hand, c.hand = C('8s 9s Kd'), C('6s 5h 2c'), C('Ts As 3c')
+    g.go(0)
+    g.act(a.id, 'card', [g.tn, C('9s')[0]])          # となりでない
+    assert g.turn == 0
+    g.act(a.id, 'card', [g.tn, C('8s')[0]])
+    assert g.turn == 1 and C('9s')[0] in g.ends() and C('6s')[0] in g.ends()
+    for _ in range(data.PASS + 1):                   # 4回目のパスで失格。手札は場へ
+        g.turn = 1
+        g.act(b.id, 'pass', [g.tn, 0])
+    assert b.place == 3 and not b.hand and set(C('6s 5h 2c')) <= g.line
+    assert C('5s')[0] in g.ends() and C('4h')[0] not in g.ends()      # とびとびの所からは、つながらない
+    g.go(0)
+    g.act(a.id, 'card', [g.tn, C('9s')[0]])
+    a.hand = C('6h')
+    g.go(0)
+    g.act(a.id, 'card', [g.tn, C('6h')[0]])
+    assert a.place == 1 and c.place == 2 and g.ph == 'show'
+
+
+def test_memory():
+    g = Memory(conf(g='memory', cpu=0, len=24), [('a', 'a'), ('b', 'b')], 1)
+    me = g.seats[g.turn]
+    assert len(g.cards) == 24 and set(g.snapshot()['bd']) == {-1}     # ふせたカードの中身は送らない
+    k = next(i for i in range(1, 24) if g.cards[i] >> 2 == g.cards[0] >> 2)
+    g.act(me.id, 'flip', [g.tn, 0])
+    assert g.snapshot()['bd'].count(-1) == 23
+    g.act(me.id, 'flip', [g.tn, 0])                  # 同じカードは、めくれない
+    assert len(g.up) == 1
+    g.act(me.id, 'flip', [g.tn, k])
+    g.step(1)
+    assert me.score == 1 and g.seats[g.turn] is me and g.snapshot()['bd'].count(-1) == 22      # もう1回
+    a = g.got.index(-1)
+    b = next(i for i in range(24) if g.got[i] < 0 and g.cards[i] >> 2 != g.cards[a] >> 2)
+    g.act(me.id, 'flip', [g.tn, a])
+    g.act(me.id, 'flip', [g.tn, b])
+    g.step(2)
+    assert g.seats[g.turn] is not me and g.up == []
+
+
+def test_trump():
+    """でたらめに遊んでも、必ず終わる。ほかの人の手札は、どこにも入らない"""
+    for kind in ('daifugo', 'sevens', 'memory'):
+        for seed in range(60):
+            r = random.Random(seed)
+            n, a = r.randint(1, 4), data.GAMES[kind]
+            g = game.make(conf(g=kind, lv=r.randint(0, 2), cpu=max(a['min'] - n, r.randint(0, 4 - n)), len=r.choice(a['lens'])), [(str(i), '人') for i in range(n)], seed)
+            for _ in range(50000):
+                g.step(.3)
+                if g.over:
+                    break
+                st, s = g.snapshot(), g.seats[g.turn]
+                assert not {'hc', 'ok'} & set(st) and all(isinstance(x[4], int) for x in st['s'])
+                if kind == 'memory':
+                    assert sum(c >= 0 for c in st['bd']) <= 2
+                if st['turn'] >= 0 and not s.cpu:
+                    x = g.secret(s.id).get('ok') or [None]
+                    what = 'flip' if kind == 'memory' else 'card' if r.random() < .85 else 'pass'
+                    g.act(s.id, what, [g.tn, r.randint(-2, 60) if kind == 'memory' else r.choice(x) if kind == 'sevens' else r.sample(x, min(len(x), st['give'] or len(st['f']) or 1))])
+                if r.random() < .0005 and len(g.heroes) > 1:
+                    g.remove(r.choice(list(g.heroes)))
+            who = g.result()['who']
+            assert g.over and who[0][4] == 1 and len(who) == len(g.seats)
+
+
 # ---------- 通信 ----------
 class Bot:
     def __init__(self, ws):
@@ -318,7 +451,7 @@ async def net():
 
 
 if __name__ == '__main__':
-    for f in (test_rule, test_othello, test_hand, test_pots, test_order, test_secret, test_poker):
+    for f in (test_rule, test_othello, test_hand, test_pots, test_order, test_secret, test_poker, test_daifugo, test_sevens, test_memory, test_trump):
         f()
         print('OK', f.__name__)
     asyncio.run(net())

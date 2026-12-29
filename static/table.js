@@ -1,4 +1,4 @@
-/* 卓の絵。届いたようす（st）を、オセロの盤かポーカーの卓に描く。通信は知らない。
+/* 卓の絵。届いたようす（st）を、オセロの盤かポーカーの卓に描く。通信は知らない。ほかのゲームは trump.js が Table.add で足す。
    Table.draw(st, my) … my={ id=いま操作する人, no=Map（このPCの人の id → 1P なら 1）, multi=このPCに2人以上, pad=その人がコントローラーか,
      look(id)=階級と個性, send(名前, 値)=ボタンを送る, next(値)=このPCの全員で「次へ」, hand(id)=このPCの人の手札, peek=手札を見ている id の Set, hold(id, 見るか) }
    Table.press(名前) … コントローラーのボタン（いま操作する人の分だけ、main.js が渡す） */
@@ -10,9 +10,11 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const set = (e, html) => { if (e.html !== html) e.innerHTML = e.html = html; };
 let kind = '', my = null, st = null, end = 0, cells = [], old = '', bar = '', sent = '', cur = 27, sel = 'a-call';      // cur=コントローラーで選んでいるます sel=選んでいるボタン sent=もう打った番（返事がくるまで、同じ番の印を出さない）
 
+const more = {};      // 足したゲーム { build(卓), draw(st, my)→上に出す文字, press(名前) }
 function build(g) {
   kind = g; const t = $('table'); t.className = g; old = bar = sent = '';
-  if (g === 'othello') {
+  if (more[g]) { t.className = 'trump ' + g; more[g].build(t); }
+  else if (g === 'othello') {
     t.innerHTML = '<div class="plate" id="plate0"></div><div id="board" role="grid" aria-label="オセロの盤"></div><div class="plate" id="plate1"></div>';
     cells = Array.from({ length: 64 }, (_, i) => { const b = document.createElement('button'); b.className = 'sq'; b.dataset.i = i; b.tabIndex = i ? -1 : 0; b.innerHTML = '<span class="disc"><i></i><i></i></span>'; $('board').append(b); return b; });
   } else t.innerHTML = '<div id="foes"></div><div id="felt"><div class="cs" id="bd"></div><div id="pot"></div></div><div id="mine"></div><div id="acts"></div>';
@@ -50,7 +52,7 @@ addEventListener('keydown', e => {      // 矢印で、ますを選ぶ
 
 /* ---------- ポーカー ---------- */
 const NUM = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'], SUIT = ['♠', '♥', '♦', '♣'], SAY = ['スペード', 'ハート', 'ダイヤ', 'クラブ'];
-const card = (c, i = 0) => `<div class="card ${(c & 3) === 1 || (c & 3) === 2 ? 'r' : ''} ${st.w5.includes(c) ? 'hit' : ''}" style="animation-delay:${i * 90}ms" role="img" aria-label="${SAY[c & 3]}の${NUM[c >> 2]}">${NUM[c >> 2]}<span>${SUIT[c & 3]}</span></div>`;
+const card = (c, i = 0) => c === 52 ? '<div class="card jk" role="img" aria-label="ジョーカー">★<span>JOKER</span></div>' : `<div class="card ${(c & 3) === 1 || (c & 3) === 2 ? 'r' : ''} ${st.w5?.includes(c) ? 'hit' : ''}" style="animation-delay:${i * 90}ms" role="img" aria-label="${SAY[c & 3]}の${NUM[c >> 2]}">${NUM[c >> 2]}<span>${SUIT[c & 3]}</span></div>`;
 const back = (l, i) => `<div class="card bk" style="background-color:${l.back};animation-delay:${i * 90}ms" role="img" aria-label="ふせたカード"></div>`;
 const small = (id, i) => my.peek.has(id) ? my.hand(id)?.hc?.[i] : undefined;
 function seat(el, i, mine) {
@@ -111,7 +113,7 @@ addEventListener('keyup', e => { if (e.code === 'KeyV' && held) peek(''); });
 /* ---------- コントローラー ---------- */
 const GO = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 function press(k) {
-  if (!st || !my) return;
+  if (!st || !my) return; if (more[st.g]) return more[st.g].press(k);
   if (st.g === 'othello') {
     const ok = cells.map((c, i) => c.classList.contains('can') ? i : -1).filter(i => i >= 0); if (!ok.length) return;
     if (GO[k]) cur = cl(cur % 8 + GO[k][0], 0, 7) + 8 * cl((cur >> 3) + GO[k][1], 0, 7);
@@ -129,9 +131,9 @@ function press(k) {
 }
 
 /* ---------- 共通 ---------- */
-function draw(s, m) { my = m; st = s; if (kind !== st.g) build(st.g); end = performance.now() + (st.left || 0) * 1000; const t = st.g === 'poker' ? poker() : othello(); if ($('info').textContent !== t) $('info').textContent = t; tick(); }
-function tick() { for (const e of document.querySelectorAll('[data-clock]')) { const t = 'のこり' + Math.max(0, Math.ceil((end - performance.now()) / 1000)) + '秒'; if (e.textContent !== t) e.textContent = t; } }
+function draw(s, m) { my = m; st = s; if (kind !== st.g) build(st.g); end = performance.now() + (st.left || 0) * 1000; const t = more[st.g] ? more[st.g].draw(st, my) : st.g === 'poker' ? poker() : othello(); if ($('info').textContent !== t) $('info').textContent = t; tick(); }
+function tick() { for (const e of document.querySelectorAll('[data-clock]')) { const t = Math.max(0, Math.ceil((end - performance.now()) / 1000)) + '秒'; if (e.textContent !== t) e.textContent = t; } }
 setInterval(tick, 250);
 function bubble(id, i) { const p = document.querySelector(`#table [data-id="${CSS.escape(id)}"]`); if (!p || !D.STAMPS[i]) return false; p.querySelector('.bubble')?.remove(); const b = document.createElement('span'); b.className = 'bubble'; b.textContent = D.STAMPS[i]; p.append(b); setTimeout(() => b.remove(), 2600); return true; }
-window.Table = { draw, bubble, press, clear() { kind = ''; held = ''; $('table').innerHTML = ''; }, turn: () => st && (st.g === 'poker' ? !!st.ac : my.no.has(st.who[st.turn]?.[0])) };
+window.Table = { add(g, o) { more[g] = o; }, kit: { D, $, esc, set, cl, pno: id => pno(id), turnOf: (id, name) => turnOf(id, name), tag, clock, card, back }, draw, bubble, press, clear() { kind = ''; held = ''; $('table').innerHTML = ''; }, turn: () => st && (st.g === 'poker' ? !!st.ac : my.no.has((st.s || st.who)[st.turn]?.[0])) };
 }

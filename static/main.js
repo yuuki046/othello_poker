@@ -10,14 +10,14 @@ const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => (b
 document.title = D.TITLE;
 
 /* ---------- 記録 ---------- 読み書きは save.js。ここには、記録の中身だけを書く
-   pt=階級の点 o=オセロ[勝ち,負け,引き分け] lv=CPUに勝った数（強さごと） hu=人に勝った数 p=ポーカー[回数,1位の数] bh=一番の役 bc=一番のチップ
+   pt=階級の点 o=オセロ[勝ち,負け,引き分け] lv=CPUに勝った数（強さごと） hu=人に勝った数 p=ポーカー[回数,1位の数] bh=一番の役 bc=一番のチップ c=ほかのゲーム[回数,1位の数]
    title・mark・back=えらんだ称号・石の紋・カードの裏 host=前につないだ友だちのアドレス */
-const person = () => ({ name: '', pt: 0, o: [0, 0, 0], lv: [0, 0, 0], hu: 0, p: [0, 0], bh: 0, bc: 0, title: 0, mark: 0, back: 0 });
+const person = () => ({ name: '', pt: 0, o: [0, 0, 0], lv: [0, 0, 0], hu: 0, p: [0, 0], bh: 0, bc: 0, c: { daifugo: [0, 0], sevens: [0, 0], memory: [0, 0] }, title: 0, mark: 0, back: 0 });
 const fresh = () => ({ v: D.SAVE_V, ...person(), host: '', mute: false, turn: false, sub: [person(), person(), person()] });      // sub=同じPCで遊ぶ 2P〜4P の記録 turn=決定ともどるのボタンを逆にする
-/* 読んだ記録を調べて直す。形を変えたときは、ここに「古い形→新しい形」を足す（1→2 は sub がふえただけなので、ないときは空でよい） */
+/* 読んだ記録を調べて直す。形を変えたときは、ここに「古い形→新しい形」を足す（1→2 は sub、2→3 は c がふえただけなので、ないときは空でよい） */
 const num = (v, top = 999999) => Number.isFinite(v) ? cl(Math.round(v), 0, top) : 0, list = (v, k) => Array.from({ length: k }, (_, i) => num(v?.[i]));
 function fixOne(o) {
-  o = o && typeof o === 'object' ? o : {}; const s = { ...person(), name: String(o.name || '').slice(0, 8), pt: num(o.pt), o: list(o.o, 3), lv: list(o.lv, 3), hu: num(o.hu), p: list(o.p, 2), bh: num(o.bh, 9), bc: num(o.bc) };
+  o = o && typeof o === 'object' ? o : {}; const s = { ...person(), name: String(o.name || '').slice(0, 8), pt: num(o.pt), o: list(o.o, 3), lv: list(o.lv, 3), hu: num(o.hu), p: list(o.p, 2), bh: num(o.bh, 9), bc: num(o.bc) }; for (const g in s.c) s.c[g] = list(o.c?.[g], 2);
   for (const k of ['title', 'mark', 'back']) if (Rank.open[k](s, num(o[k]))) s[k] = num(o[k]);      // まだ使えない物は、もとにもどす
   return s;
 }
@@ -35,6 +35,8 @@ const SFX = {
   deal: () => { for (let k = 0; k < 4; k++) tone(1600, .04, 'square', .03, 500, k * .09); }, open: () => tone(1400, .06, 'square', .04, 500),
   bet: () => { tone(2100, .05, 'triangle', .12); tone(2600, .06, 'triangle', .1, 2600, .06); }, check: () => tone(300, .06, 'triangle', .2, 200), fold: () => tone(500, .12, 'triangle', .08, 200),
   win: () => [660, 880].forEach((f, i) => tone(f, .25, 'sine', .12, f, i * .12)), turn: () => tone(990, .22, 'sine', .1), say: () => tone(760, .08, 'sine', .08, 1100),
+  card: () => tone(1500, .05, 'square', .05, 600), flip: () => tone(1300, .05, 'square', .04, 700), skip: () => tone(420, .1, 'triangle', .1, 260), cut: () => tone(900, .2, 'triangle', .14, 200), dead: () => tone(260, .35, 'triangle', .16, 90),
+  rev: () => [330, 440, 660].forEach((f, i) => tone(f, .2, 'square', .05, f, i * .1)), pair: () => [880, 1175].forEach((f, i) => tone(f, .18, 'sine', .12, f, i * .1)),
   end: () => [523, 659, 784].forEach((f, i) => tone(f, .3, 'sine', .15, f, i * .13)),
 };
 addEventListener('pointerdown', () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { } });      // 音は、1回さわったあとでないと鳴らせない
@@ -103,6 +105,9 @@ function snap(st) {
   for (const [k, a, b, c] of st.ev) {
     if (k === 'say') { if (D.STAMPS[c] && !Table.bubble(a, c)) say(`${b}：${D.STAMPS[c]}`); SFX.say(); } else SFX[k]?.(a, b, c);
     if (k === 'pass') say(`${st.who[a][1]}は打てる所がないので、パス`);
+    if (k === 'cut') say(`${a}：場を流して、もう一度出せる`);
+    if (k === 'rev') say(a ? '革命！ 強さが逆になった' : '革命返し！ 強さがもとにもどった');
+    if (k === 'dead') say(`${a}は失格。手札は、場にならべた`);
     if (k === 'late') say('時間切れなので、かわりに進めた');
   }
 }
@@ -142,7 +147,7 @@ function dropAll() { for (const q of subs) drop(q); }
 /* コントローラーを人に割り当てる。ほかの人が使っていたら、入れかえる */
 function give(q, pad) { const o = pad === null ? null : players().find(o => o.pad === pad && o !== q); if (o) o.pad = q.pad; q.pad = pad; if (pad !== null) { Pad.shake(pad); say(`コントローラー${pad + 1} → ${tagOf(q)}`); } menu(); draw(); }
 
-const turnId = st => st.g === 'poker' ? st.s[st.turn]?.[0] : st.who[st.turn]?.[0];
+const turnId = st => (st.s || st.who)[st.turn]?.[0];
 let actor = P1;      // いま操作する人。このPCの人の番でないときは、前の人のまま
 /* 届いた中で、いちばん新しいようすを描く。手札とボタンは、本人の通信に届いた物だけを使う */
 function draw() {
@@ -151,7 +156,7 @@ function draw() {
   const st = all.reduce((a, q) => q.cur.st.ms > a.ms ? q.cur.st : a, all[0].cur.st);
   actor = players().find(q => q.id === turnId(st)) || (players().includes(actor) ? actor : P1);
   const mine = all.includes(actor) ? actor.cur.st : {}, same = mine.tn === st.tn;
-  Table.draw({ ...st, hc: mine.hc, hn: mine.hn, ac: same ? mine.ac : undefined }, TABLE);
+  Table.draw({ ...st, hc: mine.hc, hn: mine.hn, ac: same ? mine.ac : undefined, ok: same ? mine.ok : st.g === 'othello' ? st.ok : undefined }, TABLE);
   if (Table.turn() && st.tn !== turn) { turn = st.tn; SFX.turn(); if (multi() && actor.pad !== null) Pad.shake(actor.pad); }
 }
 const TABLE = {
@@ -164,7 +169,7 @@ const TABLE = {
 /* ---------- メニュー ---------- */
 const tell = t => t ? `<p class="tell" role="status">${esc(t)}</p>` : '';
 const name = i => D.RANKS[i][1];
-const what = o => `名前「${esc(o.name || 'なし')}」、階級${name(Rank.rank(o.pt))}（${o.pt}点）、オセロ${o.o[0]}勝${o.o[1]}敗、ポーカー1位${o.p[1]}回`;      // 記録を短く言う
+const what = o => `名前「${esc(o.name || 'なし')}」、階級${name(Rank.rank(o.pt))}（${o.pt}点）、オセロ${o.o[0]}勝${o.o[1]}敗、ポーカー1位${o.p[1]}回、ほかの1位${Object.values(o.c).reduce((a, x) => a + x[1], 0)}回`;      // 記録を短く言う
 const badge = l => `<span class="rk">${esc(l.rank)}</span>${l.title ? `<small>${esc(l.title)}</small> ` : ''}`;
 function rankHtml(S) { const r = Rank.rank(S.pt), n = D.RANKS[r + 1], a = D.RANKS[r][0]; return `<p>${badge(Rank.look(Rank.pack(S)))}　${S.pt}点${n ? `<small>　「${n[1]}」まで、あと${n[0] - S.pt}点</small>` : ''}</p><div class="bar"><i style="width:${n ? (S.pt - a) / (n[0] - a) * 100 : 100}%"></i></div>`; }
 let lookNo = 1;      // 階級と個性のページで見ている人
@@ -174,13 +179,24 @@ function lookHtml() {
   const by = x => name(x[2]) + 'から';
   return `<h1>階級と個性</h1>${tabs}${rankHtml(S)}<p><small>勝つほど点がたまる。友だちに勝つと${D.POINT.human}点。点はへらない。見た目だけで、強さは変わらない。</small></p>
     <h2>称号</h2>${grid('title', D.TITLES, () => '', x => x[1])}<h2>石の紋（オセロ）</h2>${grid('mark', D.MARKS, x => `<b>${x[1] || '○'}</b>`, by)}<h2>カードの裏（ポーカー）</h2>${grid('back', D.BACKS, x => `<i style="background:${x[1]}"></i>`, by)}
-    <h2>これまで</h2><p>オセロ　${S.o[0]}勝 ${S.o[1]}敗 ${S.o[2]}引き分け<br>ポーカー　${S.p[0]}回のうち、1位${S.p[1]}回<br>一番の役　${D.HANDS[S.bh]}<br>友だちに勝った数　${S.hu}</p><button class="sub" id="home">もどる</button>`;
+    <h2>これまで</h2><p>オセロ　${S.o[0]}勝 ${S.o[1]}敗 ${S.o[2]}引き分け<br>ポーカー　${S.p[0]}回のうち、1位${S.p[1]}回<br>${Object.entries(S.c).map(([g, x]) => `${D.GAMES[g].name}　${x[0]}回のうち、1位${x[1]}回<br>`).join('')}一番の役（ポーカー）　${D.HANDS[S.bh]}<br>友だちに勝った数　${S.hu}</p><button class="sub" id="home">もどる</button>`;
 }
-const ruleHtml = () => `<h1>遊び方</h1><h2>オセロ</h2><p>相手の石をはさむと、自分の色になる。光っている点が、打てる所。最後に石が多いほうの勝ち。</p>
-  <h2>ポーカー（テキサスホールデム）</h2><p>自分だけの2まいと、場の5まい。合わせた7まいから、いちばん強い5まいで勝負する。</p>
-  <p><b>チェック</b>：何も出さずに続ける<br><b>コール</b>：ほかの人と同じ数を出す<br><b>レイズ</b>：もっと多く出す<br><b>降りる</b>：この回はあきらめる。出した分はもどらない</p><p><small>チップはゲームの中だけの点。</small></p>
-  <h2>コントローラー</h2><p><b>オセロ</b>：十字キーかスティックで選び、下のボタンで打つ。L・R で、打てる所へとぶ<br><b>ポーカー</b>：左右でボタンを選び、下のボタンで決める。上下と L・R でレイズの数を変える。1つのPCで何人も遊ぶときは、上のボタンを押している間だけ手札が見える<br><b>メニュー</b>：スタートボタン。右のボタンでもどる</p>
-  <h2>役（上ほど強い）</h2><ol class="hands">${D.HANDS.map((h, i) => [h, i]).reverse().map(([h, i]) => `<li class="${HAND() === i ? 'now' : ''}">${h}${HAND() === i ? '（いま）' : ''}</li>`).join('')}</ol><button class="sub" id="home">もどる</button>`;
+const RULE = {
+  othello: '<p>相手の石をはさむと、自分の色になる。光っている点が、打てる所。最後に石が多いほうの勝ち。</p>',
+  poker: `<p>テキサスホールデム。自分だけの2まいと、場の5まい。合わせた7まいから、いちばん強い5まいで勝負する。</p>
+  <p><b>チェック</b>：何も出さずに続ける<br><b>コール</b>：ほかの人と同じ数を出す<br><b>レイズ</b>：もっと多く出す<br><b>降りる</b>：この回はあきらめる。出した分はもどらない</p><p><small>チップはゲームの中だけの点。</small></p>`,
+  daifugo: `<p>前の人より強いカードを、同じまい数だけ出す。先に手札をなくした人の勝ち。</p><p><b>強さ</b>：3がいちばん弱く、4、5…K、A、2 の順に強い。ジョーカーは1まいならいちばん強く、ほかのカードの代わりにもなる。<br><b>同じ数字</b>は、2〜4まいまとめて出せる。<br><b>パス</b>すると、場が流れるまで出せない。<br><b>8切り</b>：8を出すと場が流れ、続けて出せる。<br><b>革命</b>：4まい以上まとめて出すと、強さが逆になる。<br><b>スペードの3</b>：1まいのジョーカーに勝てる。<br><b>カード交換</b>：2回目からは、大貧民が強いカードを、大富豪がいらないカードをわたす。</p><p><small>階段・しばり・都落ちはなし。3人より少ないときは、CPUが入る。</small></p>`,
+  sevens: `<p>7のとなりから、同じマークの数字を順にならべる。先に手札をなくした人の勝ち。</p><p>明るいカードが、いま出せるカード。<br><b>パス</b>は${D.PASS}回まで。出せるときにパスして、ほかの人を止めてもよい。<br>${D.PASS + 1}回目のパスで<b>失格</b>になり、手札は全部、場にならぶ。<br>Aの先とKの先は、つながらない。</p><p><small>3人より少ないときは、CPUが入る。</small></p>`,
+  memory: '<p>カードを2まいめくる。同じ数字なら自分の物になり、もう1回めくれる。ちがったら、次の人の番。たくさん取った人の勝ち。</p>',
+};
+let ruleNo = '';      // 遊び方のページで見ているゲーム
+function ruleHtml() {
+  const g = ruleNo || srv.cf?.g || 'othello';
+  return `<h1>遊び方</h1>${games('r', g)}${RULE[g]}${g === 'poker' ? `<h2>役（上ほど強い）</h2><ol class="hands">${D.HANDS.map((h, i) => [h, i]).reverse().map(([h, i]) => `<li class="${HAND() === i ? 'now' : ''}">${h}${HAND() === i ? '（いま）' : ''}</li>`).join('')}</ol>` : ''}
+  <h2>コントローラー</h2><p>十字キーかスティックで選び、下のボタンで決める。L・R で、選べる所へとぶ。スタートボタンでメニュー、右のボタンでもどる。${{ poker: '<br>上下でレイズの数を変える。1つのPCで何人も遊ぶときは、上のボタンを押している間だけ手札が見える。', daifugo: '<br>左のボタンで、選んだカードを出す。下を押すと「出す」「パス」へ動く。', sevens: '<br>下を押すと「パス」へ動く。' }[g] || ''}</p><button class="sub" id="home">もどる</button>`;
+}
+/* ゲームを選ぶボタン。k=r は遊び方のページ、g は部屋の設定 */
+const games = (k, now) => `<div class="seg five">${Object.entries(D.GAMES).map(([g, a]) => `<button id="${k}-${g}" data-${k}="${g}" class="${g === now ? 'on' : ''}" aria-pressed="${g === now}">${a.name}</button>`).join('')}</div>`;
 const HAND = () => room && srv.ph === 'play' && srv.st?.hc ? srv.st.hn : -1;
 function saveHtml() {
   if (swap) return `<h1>記録を入れかえる？</h1><p>いま：${what(S)}</p><p>予備：${what(swap)}</p><p>入れかえると、いまの記録は消える。</p><button id="s-yes">予備に入れかえる</button><button class="sub" id="s-no">やめる</button>`;
@@ -202,11 +218,11 @@ const ACT = {                          // 記録のページのボタン
 function confHtml(lead, who) {
   const c = srv.cf; if (!c) return ''; const nm = id => id === 'cpu' ? 'コンピューター' : esc(who.find(p => p.peer === id)?.presence.n || 'ゲスト'), cpu = c.b === 'cpu' || c.w === 'cpu';
   const pick = (k, label, list, now) => `<label class="row"><span>${label}</span><select id="c-${k}" data-set="${k}">${list.map(([v, t]) => `<option value="${esc(v)}" ${v === now ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  if (!lead) return c.g === 'othello' ? `<p><b>オセロ</b><br>黒：${nm(c.b)}　白：${nm(c.w)}${cpu ? `<br>コンピューターの強さ：${D.LEVELS[c.lv]}` : ''}</p>` : `<p><b>ポーカー</b><br>${c.len}回勝負　コンピューター${c.cpu}人</p>`;
-  const seat = [...who.map(p => [p.peer, nm(p.peer)]), ['cpu', 'コンピューター']], n = who.length;
-  return `<div class="seg"><button id="g-o" data-g="othello" class="${c.g === 'othello' ? 'on' : ''}" aria-pressed="${c.g === 'othello'}">オセロ</button><button id="g-p" data-g="poker" class="${c.g === 'poker' ? 'on' : ''}" aria-pressed="${c.g === 'poker'}">ポーカー</button></div>` +
-    (c.g === 'othello' ? pick('b', '黒（先）', seat, c.b) + pick('w', '白', seat, c.w) + (cpu ? pick('lv', '相手の強さ', D.LEVELS.map((t, i) => [i, t]), c.lv) : '') + '<button class="sub" id="swap">黒と白を入れかえる</button>' + (n > 2 ? '<p><small>オセロは2人で打つ。ほかの人は見る。</small></p>' : '')
-      : pick('len', '回数', D.LENGTHS.map(v => [v, v + '回']), c.len) + pick('cpu', 'CPUの数', Array.from({ length: D.MAX_ROOM - n + 1 }, (_, i) => [i, i + '人']).filter(a => a[0] + n > 1), c.cpu));
+  const G = D.GAMES[c.g], count = v => v + G.unit, lv = c.g === 'memory' ? c.cpu > 0 : c.g === 'othello' && cpu;
+  if (!lead) return `<p><b>${G.name}</b><br>${c.g === 'othello' ? `黒：${nm(c.b)}　白：${nm(c.w)}` : `${count(c.len)}　コンピューター${c.cpu}人`}${lv ? `<br>コンピューターの強さ：${D.LEVELS[c.lv]}` : ''}</p>`;
+  const seat = [...who.map(p => [p.peer, nm(p.peer)]), ['cpu', 'コンピューター']], n = who.length, level = lv ? pick('lv', 'CPUの強さ', D.LEVELS.map((t, i) => [i, t]), c.lv) : '';
+  return games('g', c.g) + (c.g === 'othello' ? pick('b', '黒（先）', seat, c.b) + pick('w', '白', seat, c.w) + level + '<button class="sub" id="swap">黒と白を入れかえる</button>' + (n > 2 ? '<p><small>オセロは2人で打つ。ほかの人は見る。</small></p>' : '')
+    : pick('len', c.g === 'memory' ? 'まい数' : '回数', [...G.lens].sort((a, b) => a - b).map(v => [v, count(v)]), c.len) + pick('cpu', 'CPUの数', Array.from({ length: D.MAX_ROOM - n + 1 }, (_, i) => [i, i + '人']).filter(a => a[0] + n >= G.min), c.cpu) + level);
 }
 const boss = () => players().find(q => q.id && q.id === srv.ld);      // このPCの人がリーダーなら、その人
 const quitter = () => { const w = P1.cur?.st.who; return w && (w.some(x => x[0] === actor.id) ? actor : players().find(q => w.some(x => x[0] === q.id))); };
@@ -214,8 +230,10 @@ function resHtml() {
   const r = srv.res; if (!r) return '<h1>部屋</h1>'; const at = r.who.findIndex(w => w[0] === me.id);
   const got = prize?.length ? `<p class="tell">${prize.map(({ q, r }) => `${prize.length > 1 ? `${tagOf(q)} ${esc(q.rec.name)}　` : ''}＋${r.pt}点${r.up ? `　階級が「${r.up}」に上がった！` : ''}${r.news.map(t => `<br>新しい称号「${t}」`).join('')}`).join('<br>')}</p>` : '', many = multi();
   if (r.g === 'othello') return `<h1>${r.win < 0 ? '引き分け' : at < 0 || many ? `${esc(r.who[r.win][1])}の勝ち` : at === r.win ? 'あなたの勝ち' : 'あなたの負け'}</h1><p>黒 ${esc(r.who[0][1])}　<b>${+r.n[0]}</b><br>白 ${esc(r.who[1][1])}　<b>${+r.n[1]}</b>${r.why ? `<br><small>${esc(r.why)}</small>` : ''}</p>${got}`;
+  if (r.g !== 'poker') { const top = r.who.filter(w => w[4] === 1), p = at < 0 ? 0 : r.who[at][4]; return `<h1>${top.length > 1 && (p === 1 || many) ? '引き分け' : p > 1 && !many ? `あなたは${p}位` : p === 1 && !many ? 'あなたの優勝' : `${esc(top[0][1])}の優勝`}</h1><p>${r.who.map(w => `${+w[4]}位　${esc(w[1])}　<b>${+w[3]}${D.GAMES[r.g].point}</b>`).join('<br>')}</p>${got}`; }
   return `<h1>${at < 0 || many ? `${esc(r.who[0][1])}の優勝` : at ? `あなたは${at + 1}位` : 'あなたの優勝'}</h1><p>${r.who.map((w, i) => `${i + 1}位　${esc(w[1])}　<b>${+w[3]}</b>`).join('<br>')}</p>${got}`;
 }
+const COVER = '<p class="tell">同じ画面で遊ぶので、番になるたびに手札をふせる。本人が「手札を見る」を押すと開く。</p>';
 /* このPCで遊ぶ人と、コントローラーの割り当て */
 function localHtml(count) {
   const pads = Pad.list(), dev = q => `<select id="d-${q.no}" data-dev="${q.no}" aria-label="${tagOf(q)}が使う物">${[[-1, 'マウス・キーボード'], ...[...new Set([...pads, ...(q.pad === null ? [] : [q.pad])])].sort().map(i => [i, `コントローラー${i + 1}${pads.includes(i) ? '' : '（外れている）'}`])].map(([v, t]) => `<option value="${v}" ${v === (q.pad ?? -1) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
@@ -233,7 +251,7 @@ function menu() {
   else if (room) {
     const lead = !!boss(), who = room.peers().filter(p => p.kind !== 'server');
     h = resHtml() + confHtml(lead, who) + `<button id="go" ${lead ? '' : 'disabled'}>${lead ? (srv.res ? 'もう一度' : '始める') : 'リーダーが始めるのを待っている'}</button>
-      <h2>いる人（${who.length}/${D.MAX_ROOM}）</h2><ul class="who">${who.map(p => `<li>${badge(Rank.look(p.peer === me.id ? Rank.pack(S) : p.presence.lk))}${esc(p.presence.n || 'ゲスト')}${players().some(q => q.id === p.peer) ? '<small>（このPC）</small>' : ''}</li>`).join('')}</ul>${localHtml(who.length)}${multi() && srv.cf?.g === 'poker' ? '<p class="tell">同じ画面で遊ぶので、手札はふせておく。押している間だけ見える。</p>' : ''}<button class="sub" id="look">階級と個性</button><button class="sub" id="rule">遊び方と役</button><button class="sub" id="out">部屋を出る</button>`;
+      <h2>いる人（${who.length}/${D.MAX_ROOM}）</h2><ul class="who">${who.map(p => `<li>${badge(Rank.look(p.peer === me.id ? Rank.pack(S) : p.presence.lk))}${esc(p.presence.n || 'ゲスト')}${players().some(q => q.id === p.peer) ? '<small>（このPC）</small>' : ''}</li>`).join('')}</ul>${localHtml(who.length)}${multi() ? ({ poker: '<p class="tell">同じ画面で遊ぶので、手札はふせておく。押している間だけ見える。</p>', daifugo: COVER, sevens: COVER }[srv.cf?.g] || '') : ''}<button class="sub" id="look">階級と個性</button><button class="sub" id="rule">遊び方と役</button><button class="sub" id="out">部屋を出る</button>`;
   } else if (view === 'host') h = `<h1>友だちのサーバーにつなぐ</h1><p>友だちから送られたアドレスを入れると、自分の記録のまま、いっしょに遊べる。</p>${tell(netMsg)}
     <input id="addr" autocomplete="off" spellcheck="false" placeholder="https://～.trycloudflare.com" aria-label="友だちのアドレス"><button id="link">つなぐ</button><button class="sub" id="home">もどる</button>`;
   else if (view === 'save') h = saveHtml();
@@ -253,6 +271,7 @@ $('box').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled || busy) return;
   if (t.id === 'go') return void boss()?.room?.emit('start', {});
   if (t.dataset.g) return void boss()?.room?.emit('set', { g: t.dataset.g });
+  if (t.dataset.r) { ruleNo = t.dataset.r; return menu(); }
   if (t.id === 'swap') return void boss()?.room?.emit('set', { swap: 1 });
   if (t.id === 'add') return void add();
   if (t.dataset.drop) { const q = players().find(q => q.no === +t.dataset.drop); if (q) drop(q); return menu(); }
@@ -270,7 +289,7 @@ $('box').addEventListener('click', async e => {
   const n = $('name')?.value.trim().slice(0, 8), old = S.name, named = () => { if (n && n !== old) { S.name = n; store(); } };
   if (t.id === 'new' || t.dataset.room) { busy = true; await Save.resume(); busy = false; if (Save.file && !Save.linked && Save.msg) { view = 'save'; return menu(); } }
   named();
-  if (t.id === 'home' || t.id === 'host' || t.id === 'save' || t.id === 'look' || t.id === 'rule') { view = t.id; netMsg = ''; if (!Save.stop) Save.msg = ''; swap = null; return menu(); }
+  if (t.id === 'home' || t.id === 'host' || t.id === 'save' || t.id === 'look' || t.id === 'rule') { view = t.id; ruleNo = ''; netMsg = ''; if (!Save.stop) Save.msg = ''; swap = null; return menu(); }
   if (t.id === 'back') return void go('');
   if (t.id === 'link') {
     const a = Net.address($('addr').value); if (!a) { netMsg = 'アドレスの形が正しくない。https:// から始まるアドレスを、そのまま入れて'; return menu(); }
